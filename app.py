@@ -8,6 +8,8 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
+import asistente as asi
+
 st.set_page_config(page_title="Red global: desacople y reacople", layout="wide")
 
 RAIZ = Path(__file__).parent
@@ -57,7 +59,32 @@ st.title("Red global de exportaciones: desacople y reacople, 2000–2023")
 st.caption("Fuente: FMI, exportaciones bilaterales FOB. Intensidad = x·W / (Xᵢ·Mⱼ). "
            "Episodios detectados con las reglas de construir_red.py (ver LEEME.md).")
 
-tabs = st.tabs(["Red global", "País", "Díada", "Episodios", "Casos de referencia"])
+# ------------------------------------------------------------------ barra lateral: Groq
+with st.sidebar:
+    st.header("Asistente IA (Groq)")
+    clave = st.text_input("API key de Groq", type="password", key="groq_key",
+                          help="Se guarda solo en esta sesión del navegador; la app la descarta al cerrar.")
+    if not clave:
+        try:
+            clave = st.secrets.get("GROQ_API_KEY", "")
+        except Exception:  # sin archivo de secretos
+            clave = ""
+    modelo = None
+    if clave:
+        if st.session_state.get("_clave_validada") != clave:
+            try:
+                st.session_state["_modelos"] = asi.modelos_disponibles(asi.cliente(clave))
+                st.session_state["_clave_validada"] = clave
+            except Exception as err:  # clave inválida o servicio caído
+                st.session_state.pop("_clave_validada", None)
+                st.error(f"Groq rechazó la conexión: {err}")
+        if st.session_state.get("_clave_validada") == clave:
+            modelo = st.selectbox("Modelo", st.session_state["_modelos"])
+            st.caption("Conectado. Use la pestaña Asistente IA.")
+    else:
+        st.caption("Ingrese su clave para activar el asistente (console.groq.com › API Keys).")
+
+tabs = st.tabs(["Red global", "País", "Díada", "Episodios", "Casos de referencia", "Asistente IA"])
 
 # ------------------------------------------------------------------ Red global
 with tabs[0]:
@@ -162,6 +189,9 @@ with tabs[3]:
     filtro_pais = c5.multiselect("País (exportador o importador)", paises, format_func=etq)
     solo_bil = c6.checkbox("Solo bilaterales (caen ambas direcciones)", False)
 
+    filtro_txt = (f"tipos {', '.join(tipos)}; inicio {rango[0]}-{rango[1]}; estados {', '.join(estados)}; "
+                  f"{'solo relevantes; ' if solo_rel else ''}{'solo bilaterales; ' if solo_bil else ''}"
+                  f"países {', '.join(filtro_pais) or 'todos'}")
     f = ep[ep.tipo.isin(tipos) & ep.inicio.between(*rango) & ep.estado.isin(estados)]
     if solo_rel:
         f = f[f.relevante]
@@ -207,3 +237,59 @@ with tabs[4]:
     st.markdown("**Trayectorias frente a la línea base (h = años desde el inicio)**")
     st.plotly_chart(px.line(tr, x="h", y="cambio_%", color="caso", markers=True)
                     .add_hline(y=0, line_color="#999"), width="stretch")
+
+# ------------------------------------------------------------------ Asistente IA
+with tabs[5]:
+    sel = dict(pais=pais, i=i, j=j, f=f, filtro_txt=filtro_txt)
+    sel_txt = f"país {pais}; díada {i}->{j}; episodios: {filtro_txt}"
+    contexto = asi.construir_contexto(a, n, r, ep, bench, pol, sel)
+    st.session_state.setdefault("chat", [])
+    st.session_state.setdefault("informe", "")
+
+    st.markdown("El asistente lee un resumen de las tablas de la app y de su selección actual en las pestañas "
+                "País, Díada y Episodios (" + sel_txt + ").")
+    with st.expander("Ver el contexto que recibe el modelo"):
+        st.markdown(contexto)
+
+    if not modelo:
+        st.info("Ingrese su API key de Groq en la barra lateral para generar el informe y chatear.")
+    else:
+        cli = asi.cliente(clave)
+        if st.button("Generar informe de hallazgos", type="primary"):
+            try:
+                st.session_state.informe = st.write_stream(asi.responder(
+                    cli, modelo, contexto, [{"role": "user", "content": asi.PROMPT_INFORME}]))
+            except Exception as err:
+                st.error(f"Error de Groq: {err}")
+        elif st.session_state.informe:
+            st.markdown(st.session_state.informe)
+
+        st.divider()
+        st.subheader("Chat sobre el EDA")
+        for m in st.session_state.chat:
+            st.chat_message(m["role"]).markdown(m["content"])
+        pregunta = st.chat_input("Pregunte por un país, una díada, un episodio o un patrón")
+        if pregunta:
+            st.session_state.chat.append({"role": "user", "content": pregunta})
+            st.chat_message("user").markdown(pregunta)
+            with st.chat_message("assistant"):
+                try:
+                    texto = st.write_stream(asi.responder(cli, modelo, contexto, st.session_state.chat))
+                    st.session_state.chat.append({"role": "assistant", "content": texto})
+                except Exception as err:
+                    st.session_state.chat.pop()
+                    st.error(f"Error de Groq: {err}")
+        if st.session_state.chat and st.button("Borrar conversación"):
+            st.session_state.chat = []
+            st.rerun()
+
+    st.divider()
+    st.subheader("Exportar hallazgos")
+    texto_md = asi.informe_markdown(st.session_state.informe, st.session_state.chat, modelo, sel_txt, bench, f)
+    e1, e2, e3 = st.columns(3)
+    e1.download_button("Informe (Markdown)", texto_md.encode("utf-8"), "hallazgos.md", "text/markdown")
+    e2.download_button("Informe (HTML, imprimible a PDF)", asi.markdown_a_html(texto_md).encode("utf-8"),
+                       "hallazgos.html", "text/html")
+    e3.download_button("Paquete ZIP (informe, contexto y tablas)", asi.paquete_zip(
+        texto_md, contexto, {"episodios_seleccion": f, "benchmarks": bench, "red_anual": r}),
+        "hallazgos.zip", "application/zip")
