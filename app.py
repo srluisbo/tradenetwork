@@ -8,8 +8,32 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-DATOS = Path(__file__).parent
 st.set_page_config(page_title="Red global: desacople y reacople", layout="wide")
+
+RAIZ = Path(__file__).parent
+REQUERIDOS = ["aristas.parquet", "nodos.parquet", "red_anual.parquet", "episodios.parquet",
+              "benchmarks.csv", "politica_colombia_anual.parquet"]
+
+
+def ubicar_datos():
+    """Busca la carpeta con los datos: junto a app.py, en datos/ o data/, o en cualquier subcarpeta."""
+    for c in [RAIZ, RAIZ / "datos", RAIZ / "data"]:
+        if (c / "aristas.parquet").exists():
+            return c
+    hallado = next(RAIZ.rglob("aristas.parquet"), None)
+    return hallado.parent if hallado else None
+
+
+DATOS = ubicar_datos()
+faltan = [f for f in REQUERIDOS if DATOS is None or not (DATOS / f).exists()]
+if faltan:
+    st.error("Faltan archivos de datos en el repositorio: " + ", ".join(faltan))
+    visibles = sorted(str(p.relative_to(RAIZ)) for p in RAIZ.rglob("*")
+                      if p.is_file() and ".git" not in p.parts)
+    st.write("Archivos que la app encuentra en el repositorio:", visibles)
+    st.info("Suba los archivos faltantes a la misma carpeta de app.py (git add *.parquet *.csv, "
+            "git commit, git push) y reinicie la app desde Manage app.")
+    st.stop()
 
 
 @st.cache_data

@@ -1,0 +1,8 @@
+﻿i,j,nota,tipo_esperado,inicio_esperado,detectado,tipo_detectado,inicio_detectado,caida_max_pct,reacople,diada_supera_umbral
+COL,VEN,"Congelamiento comercial de Venezuela, julio de 2009",ruptura,2010,True,ruptura,2010,-77.3,2023.0,True
+VEN,COL,Mismo episodio; reacople con la reapertura de 2021-2022,ruptura,2010,True,ruptura,2009,-89.6,2021.0,True
+CHN,USA,Aranceles de la sección 301 desde 2018,erosion,2019,True,erosion,2019,-22.9,,True
+QAT,ARE,"Bloqueo a Catar, junio de 2017 a enero de 2021",ruptura,2017,True,ruptura,2017,-66.3,2021.0,True
+LTU,CHN,"Represalia china por la oficina de Taiwán, 2021",ruptura,2021,True,ruptura,2021,-73.0,,True
+DEU,RUS,Sanciones tras la invasión de Ucrania,ruptura,2022,True,ruptura,2022,-64.2,,True
+UKR,RUS,"Guerra; antes, erosión desde 2014",ruptura,2022,True,ruptura,2021,-76.7,,True
